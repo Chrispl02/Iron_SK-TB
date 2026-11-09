@@ -4,20 +4,11 @@ import math
 import sympy as sp
 from crystal import *
 
-ORBITAL_MAP = {
-    "s": 0,
-    "x": 1, "y": 2, "z": 3,
-    "xy": 4, "yz": 5, "xz": 6,
-    "d1": 7,  # d_x2-y2
-    "d2": 8   # d_3z2-r2
-}
+global L_ORB, PARITY, ORBITAL
+L_ORB = np.array([0, 1, 1, 1, 2, 2, 2, 2, 2])      # l order for s, p, d orbitals
 
-ORBITAL_NUM = {
-    0:"s",
-    1: "x",2:"y",3:"z",
-    4:"xy",5:"yz",6:"xz",7:"d1",8:"d2"}
+PARITY = (-1.0) ** (L_ORB[:, None] + L_ORB[None, :])
 
-global ORBITAL
 ORBITAL = {'s': 0, 'x': 1, 'y': 2, 'z': 3, 
             'xy': 4, 'yz': 5, 'zx': 6, 'x2-y2': 7, '3z2-r2': 8}
 
@@ -222,13 +213,13 @@ class Hamiltonian(SlaterKoster):
                 val_up = float(expr.subs(parameters_up))
                 H_R_up[i, j] = val_up
                 if i != j:
-                    H_R_up[j, i] = val_up
+                    H_R_up[j, i] = PARITY[i, j] * val_up
 
                 if self.spin:
                     val_dn = float(expr.subs(parameters_dn))
                     H_R_dn[i, j] = val_dn
                     if i != j:
-                        H_R_dn[j, i] = val_dn
+                        H_R_dn[j, i] = PARITY[i, j] * val_dn
 
             if self.spin:
                 self.H_R_up[tuple(pos)] = H_R_up
@@ -282,30 +273,26 @@ class Hamiltonian(SlaterKoster):
             return H_k
 
 
-    def calculate_bands(self, k_path):
-        # solve the secular equation for a k path
+    def calculate_bands(self, k_path, return_vectors=False):
         num_k = len(k_path)
-        
+
         if self.spin:
-            energies_up = np.zeros((num_k, 9))
-            energies_dn = np.zeros((num_k, 9))
-            
+            E_up, E_dn = np.zeros((num_k, 9)), np.zeros((num_k, 9))
+            C_up = np.zeros((num_k, 9, 9), dtype=complex)   # C[k, orbital, band]
+            C_dn = np.zeros((num_k, 9, 9), dtype=complex)
+
             for i, k_vec in enumerate(k_path):
                 H_k_up, H_k_dn = self.build_H_k(k_vec)
-                # return eigenvalues for each hamiltonian
-                energies_up[i, :] = np.linalg.eigh(H_k_up)[0]
-                energies_dn[i, :] = np.linalg.eigh(H_k_dn)[0]
-                
-            return energies_up, energies_dn
-        
-        else:
-            energies = np.zeros((num_k, 9))
-            
-            for i, k_vec in enumerate(k_path):
-                H_k = self.build_H_k(k_vec)
-                energies[i, :] = np.linalg.eigh(H_k)[0]
-                
-            return energies
+                # return eigenvalues and eigenvectors for each hamiltonian
+                E_up[i], C_up[i] = np.linalg.eigh(H_k_up)
+                E_dn[i], C_dn[i] = np.linalg.eigh(H_k_dn)
+            return (E_up, E_dn, C_up, C_dn) if return_vectors else (E_up, E_dn)
+
+        E, C = np.zeros((num_k, 9)), np.zeros((num_k, 9, 9), dtype=complex)
+        for i, k_vec in enumerate(k_path):
+            E[i], C[i] = np.linalg.eigh(self.build_H_k(k_vec))
+        return (E, C) if return_vectors else E
+
 
     def eigvals_batch(self, k_arr, chunk=20000):
         # To have k-values in a lot of points, we can calculate the eigenvalues in batches to avoid memory issues

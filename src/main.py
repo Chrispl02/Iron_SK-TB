@@ -1,4 +1,5 @@
 from ast import get_docstring
+from turtle import pd
 import numpy as np 
 from crystal import *
 from hamiltonian import *
@@ -49,9 +50,43 @@ def plot_dos(energies, g_up, g_dn, e_fermi=0.0):
     plt.axhline(0, color='black', lw=0.8, ls='--')
     plt.axvline(0, color='darkgreen', lw=1.5, ls=':', label='$E_F$')
     
-    plt.xlabel(f'Energía - $E_F$ (eV)', fontsize=12)
-    plt.ylabel('Densidad de Estados (Estados/eV)', fontsize=12)
-    plt.title('Densidad de Estados (DoS) Resuelta por Espín', fontsize=14, fontweight='bold')
+    plt.xlabel(f'Energy - $E_F$ (eV)', fontsize=12)
+    plt.ylabel('DoS (States/eV)', fontsize=12)
+    #plt.title('Densidad de Estados (DoS) Resuelta por Espín', fontsize=14, fontweight='bold')
+    
+    y_ticks, _ = plt.yticks()
+    plt.yticks(y_ticks, [str(abs(int(tick))) for tick in y_ticks])
+    
+    plt.xlim(min(e_shifted), max(e_shifted))
+    plt.legend(loc='best', frameon=True)
+    plt.grid(True, alpha=0.4, ls=':')
+    plt.tight_layout()
+    plt.show()
+
+def plot_pdos(energies, g_up, g_dn, pdos_up, pdos_dn, e_fermi=0.0):
+    e_shifted = energies - e_fermi
+    
+    plt.figure(figsize=(8, 6))
+
+    # Dos
+    plt.plot(e_shifted, g_up, color='black', lw=2)
+    plt.plot(e_shifted, -g_dn, color='black', lw=2)
+    
+    pdos_colors = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1']
+
+    for i, orbital in enumerate(pdos_up.keys()):
+        plt.plot(e_shifted, pdos_up[orbital], label=f'{orbital}', color=pdos_colors[i], lw=2)
+        plt.fill_between(e_shifted, 0, pdos_up[orbital], alpha=0.3)
+        
+        plt.plot(e_shifted, -pdos_dn[orbital], color=pdos_colors[i], lw=2)
+        plt.fill_between(e_shifted, 0, -pdos_dn[orbital], alpha=0.3)
+    
+    plt.axhline(0, color='black', lw=0.8, ls='--')
+    plt.axvline(0, color='darkgreen', lw=1.5, ls=':', label='$E_F$')
+    
+    plt.xlabel(f'Energy - $E_F$ (eV)', fontsize=12)
+    plt.ylabel('DoS (States/eV)', fontsize=12)
+    #plt.title('Densidad de Estados (DoS) Resuelta por Espín', fontsize=14, fontweight='bold')
     
     y_ticks, _ = plt.yticks()
     plt.yticks(y_ticks, [str(abs(int(tick))) for tick in y_ticks])
@@ -92,7 +127,7 @@ H.third_NN()
 crystal.build_lattice()
 crystal.load_irreducible_mesh("data/spts_bcc_v2.txt", "data/tetra_bcc.txt")
 
-E_up, E_dn = H.calculate_bands(crystal.k_irr_cart)
+E_up, E_dn, C_up, C_dn = H.calculate_bands(crystal.k_irr_cart, return_vectors=True)
 E_up, E_dn = ry_to_eV(E_up), ry_to_eV(E_dn)
 
 dos_up = TetrahedronDOS(E_up, crystal.tetra, crystal.tetra_w)
@@ -117,15 +152,29 @@ print("E_F", E_F)
 import matplotlib.pyplot as plt
 plot_dos(Egrid, g_up, g_dn, E_F)
 
+# --- Calculate pDoS
+GROUPS = {"s": [0], "p": [1, 2, 3], "t2g": [4, 5, 6], "eg": [7, 8]}
 
-# Calculate Fermi surface 
+def group_weights(C):
+    W = np.abs(C) ** 2
+    return np.stack([W[:, idx, :].sum(axis=1) for idx in GROUPS.values()], axis=1)
+
+# C_up or C_dn shape: (N_k, eigenvectors, N_bands) = (30, 9, 9)
+Wg_up, Wg_dn = group_weights(C_up), group_weights(C_dn)
+
+pdos_up = {name: dos_up.pdos(Egrid, Wg_up[:, i, :]) for i, name in enumerate(GROUPS)}
+pdos_dn = {name: dos_dn.pdos(Egrid, Wg_dn[:, i, :]) for i, name in enumerate(GROUPS)}
+
+plot_pdos(Egrid, g_up, g_dn,pdos_up, pdos_dn, E_F)
+
+# --- Calculate Fermi surface 
 crystal.build_BZ()                       # para b_vec y bz_faces
 surf = fermi_surface(H, crystal, E_F)    # E_F en eV, del bisect de la DoS
 print(sorted(surf))                      # qué bandas cruzan E_F, por espín
 
 #plot_fermi_surface(surf, crystal, spin="up", bands=[4])   # una banda
-plot_fermi_surface(surf, crystal, spin="up") 
+'''plot_fermi_surface(surf, crystal, spin="up") 
 plot_fermi_surface(surf, crystal, spin="dn")
-plt.show()
+plt.show()'''
 
-write_bxsf("fe_bcc", H, crystal, E_F, N=40)
+#write_bxsf("fe_bcc", H, crystal, E_F, N=40)
