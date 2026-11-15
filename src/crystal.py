@@ -151,19 +151,18 @@ class Crystal():
                     "P":     f * np.array([0.5, 0.5, 0.5])}
         raise NotImplementedError
 
-    '''def build_kpath(self, labels=("Gamma", "H", "N", "Gamma", "P"), npts=40):
+    def build_kpath(self, labels=("Gamma", "H", "N", "Gamma", "P"), npts=40):
         pts = self.high_symmetry_points()
         nodes = [pts[l] for l in labels]
         path = [np.linspace(nodes[i], nodes[i + 1], npts, endpoint=(i == len(nodes) - 2))
                 for i in range(len(nodes) - 1)]
-        return np.vstack(path)'''
+        return np.vstack(path)
     
     def plot_BZ(self, kpoints = False, kmesh=False):
         from mpl_toolkits.mplot3d.art3d import Poly3DCollection
         fig = plt.figure(figsize=(7, 7))
         ax = fig.add_subplot(111, projection="3d")
-        ax.add_collection3d(Poly3DCollection(self.bz_faces, facecolors="cyan",
-                                             edgecolors="k", alpha=0.2))
+        ax.add_collection3d(Poly3DCollection(self.bz_faces, facecolors="cyan", edgecolors="k", alpha=0.2))
         # Plot high symmetry points
         for name, k in self.high_symmetry_points().items():
             ax.scatter(*k, color="red")

@@ -6,7 +6,8 @@ from hamiltonian import *
 from dos import *
 from fermi import *
 from scipy.optimize import brentq
-
+from analysis import *
+import matplotlib.pyplot as plt
 
 def band_structure(H, a):
 
@@ -149,8 +150,10 @@ m = dos_up.integrated_dos(E_F)[0] - dos_dn.integrated_dos(E_F)[0]
 print("m", m)
 print("E_F", E_F)
 
-import matplotlib.pyplot as plt
-plot_dos(Egrid, g_up, g_dn, E_F)
+# Plot DoS only
+#plot_dos(Egrid, g_up, g_dn, E_F)
+
+# Plot DoS with band structure
 
 # --- Calculate pDoS
 GROUPS = {"s": [0], "p": [1, 2, 3], "t2g": [4, 5, 6], "eg": [7, 8]}
@@ -178,3 +181,24 @@ plot_fermi_surface(surf, crystal, spin="dn")
 plt.show()'''
 
 #write_bxsf("fe_bcc", H, crystal, E_F, N=40)
+
+
+
+# ---- Some analysis of the data we already have
+# 1) momento y ocupación por grupo
+occ = group_occupations(dos_up, dos_dn, Wg_up, Wg_dn, E_F)
+print_occupations(occ)
+
+# 2a) splitting por centros de gravedad
+cen = exchange_splitting_centers(dos_up, dos_dn, Wg_up, Wg_dn, H)
+print_centers(cen)
+plot_pdos2(Egrid, pdos_up, pdos_dn, E_F, cen)
+
+# 3) velocidad de Fermi
+vel = fermi_velocities(H, surf)
+velocity_summary(surf, vel)
+plot_fermi_velocity(surf, vel, crystal, spin="up")
+plot_fermi_velocity(surf, vel, crystal, spin="dn")
+plot_velocity_hist(surf, vel, spin="up")
+plot_velocity_hist(surf, vel, spin="dn")
+plt.show()
