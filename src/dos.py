@@ -1,8 +1,6 @@
 #DoS and integred DoS with tetrahedral method
 
 import numpy as np 
-import math
-import sympy as sp
 from crystal import *
 
 class TetrahedronDOS:
@@ -139,8 +137,7 @@ class TetrahedronDOS:
         return out if per_band else out.sum(axis=1)
 
     def integrated_pdos(self, E, weights, per_band=False, chunk=64):
-        """N_p(E) = ∫^E g_p dE' exacta, sin grilla de energía (incluye tetraedros planos).
-        Con weights ≡ 1 coincide con integrated_dos."""
+        # process same that DoS but we need to be careful to implement the weights
         E = np.atleast_1d(np.asarray(E, float))
         p = np.take_along_axis(np.asarray(weights, float)[self.tetra], self.order, axis=1)
         p1, p2, p3, p4 = (p[:, i, :] for i in range(4))
@@ -153,15 +150,15 @@ class TetrahedronDOS:
             m2 = (x >= e2) & (x < e3)
             m3 = (x >= e3) & (x < e4)
 
-            # tramo 1: subtetraedro con vértice en 1 (fracción de volumen x2·x3·x4)
+            # Case 1
             x2, x3, x4 = (x - e1) * self.i21, (x - e1) * self.i31, (x - e1) * self.i41
             N1 = x2 * x3 * x4 * (p1 + (x2 * (p2 - p1) + x3 * (p3 - p1) + x4 * (p4 - p1)) / 4)
 
-            # tramo 3: total menos el subtetraedro con vértice en 4
+            # Case 3
             y1, y2, y3 = (e4 - x) * self.i41, (e4 - x) * self.i42, (e4 - x) * self.i43
             N3 = pmean - y1 * y2 * y3 * (p4 + (y1 * (p1 - p4) + y2 * (p2 - p4) + y3 * (p3 - p4)) / 4)
 
-            # tramo 2: tres subtetraedros (1,A,B,2), (2,A,B,C), (2,A,C,D), volúmenes ab, a(1-b)c, (1-a)cd
+            # Case 2, the more tricky one
             a, b = (x - e1) * self.i31, (x - e1) * self.i41
             c, d = (x - e2) * self.i42, (x - e2) * self.i32
             pA, pB = p1 * (1 - a) + p3 * a, p1 * (1 - b) + p4 * b
@@ -176,8 +173,7 @@ class TetrahedronDOS:
         return out if per_band else out.sum(axis=1)
 
     def moments(self, weights):
-        """(m0, m1) = (∫ g_p dE, ∫ E g_p dE), exactos bajo la interpolación lineal de ε y p.
-        Usa <λiλj> = (1+δij)/20 en el tetraedro. m1/m0 es el centro de gravedad."""
+
         p = np.take_along_axis(np.asarray(weights, float)[self.tetra], self.order, axis=1)
         eps = np.stack([self.e1, self.e2, self.e3, self.e4], axis=1)
         m0 = np.einsum("t,tb->", self.w, p.sum(axis=1) / 4)

@@ -3,26 +3,16 @@ import matplotlib.pyplot as plt
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
-from scipy.integrate import simpson
-from scipy.optimize import linear_sum_assignment
 from hamiltonian import ry_to_eV
+plt.rcParams["savefig.dpi"] = 300
 
 # Índices de ORBITAL: s=0; x,y,z=1..3; xy,yz,zx=4..6 (t2g); x2-y2, 3z2-r2=7,8 (eg)
 GROUPS = {"s": [0], "p": [1, 2, 3], "t2g": [4, 5, 6], "eg": [7, 8]}
-EVA_TO_1E5_MS = 1.5193          # 1 eV·Å / ħ = 1.5193e5 m/s
+EVA_TO_1E5_MS = 1.5193          # 1 eV·A / h = 1.5193e5 m/s
 
 
-def group_weights(C):
-    """(Nk, 9, 9) autovectores -> (Nk, 4, banda): suma de |C|² sobre los orbitales de cada grupo."""
-    W = np.abs(C) ** 2
-    return np.stack([W[:, idx, :].sum(axis=1) for idx in GROUPS.values()], axis=1)
-
-
-# ======================================================================
-# 1) MOMENTO Y OCUPACIÓN POR GRUPO
-# ======================================================================
+# Print grup occupations and total occupation and magnetization
 def group_occupations(dos_up, dos_dn, Wg_up, Wg_dn, E_F):
-    """n_g^σ = N_p(E_F) exacta; m_g = n↑ − n↓ (μ_B)."""
     res = {}
     for i, name in enumerate(GROUPS):
         n_up = dos_up.integrated_pdos(E_F, Wg_up[:, i, :])[0]
@@ -36,16 +26,14 @@ def group_occupations(dos_up, dos_dn, Wg_up, Wg_dn, E_F):
 
 
 def print_occupations(res):
-    print(f"{'grupo':>6} {'n_up':>8} {'n_dn':>8} {'n':>8} {'m (μB)':>9}")
+    print(f"{'group':>6} {'n_up':>8} {'n_dn':>8} {'n':>8} {'m (uB)':>9}")
     for name in list(GROUPS) + ["total"]:
         r = res[name]
         print(f"{name:>6} {r['n_up']:8.4f} {r['n_dn']:8.4f} {r['n']:8.4f} {r['m']:+9.4f}")
-    print(f"chequeo Σgrupos − total: up {res['check']['n_up']:+.1e}, dn {res['check']['n_dn']:+.1e}")
+    print(f"group - total: up {res['check']['n_up']:+.1e}, dn {res['check']['n_dn']:+.1e}")
 
 
-# ======================================================================
-# 2) SPLITTING DE INTERCAMBIO
-# ======================================================================
+# Exchange splitting
 def exchange_splitting_centers(dos_up, dos_dn, Wg_up, Wg_dn, H=None):
     """Calculates the spllitting of the centers of gravity of the projected DoS for each group."""
     out = {}
@@ -63,7 +51,7 @@ def exchange_splitting_centers(dos_up, dos_dn, Wg_up, Wg_dn, H=None):
 
 
 def print_centers(cen):
-    print(f"{'grupo':>6} {'C_up':>9} {'C_dn':>9} {'Δ=C↓−C↑':>10} {'Δ on-site':>10}")
+    print(f"{'grupo':>6} {'C_up':>9} {'C_dn':>9} {'Δ=Cdown−Cup':>10} {'on-site':>10}")
     for name, r in cen.items():
         print(f"{name:>6} {r['C_up']:9.4f} {r['C_dn']:9.4f} {r['delta']:10.4f} "
               f"{r.get('delta_onsite', float('nan')):10.4f}")
@@ -71,24 +59,34 @@ def print_centers(cen):
 
 def plot_pdos2(E, pdos_up, pdos_dn, E_F, centers=None):
     """PDoS per group, one subplot per group. If centers is given, vertical lines are drawn."""
-    fig, axes = plt.subplots(len(GROUPS), 1, sharex=True, figsize=(7, 8))
+    fig, axes = plt.subplots(len(GROUPS), 1, sharex=True, figsize=(7, 8), gridspec_kw={"height_ratios": [0.6, 0.6, 1, 1]})
+
+    # Set E_F = 0
+    E = E - E_F
+    if centers is not None: 
+        for name in GROUPS:
+            centers[name]["C_up"] -= E_F
+            centers[name]["C_dn"] -= E_F
+
+
     for ax, name in zip(axes, GROUPS):
-        ax.fill_between(E, pdos_up[name], color="tab:blue", alpha=0.5)
-        ax.fill_between(E, -pdos_dn[name], color="tab:red", alpha=0.5)
-        ax.axvline(E_F, color="k", ls="--", lw=0.8)
+        ax.fill_between(E, pdos_up[name], color="tab:red", alpha=0.5)
+        ax.fill_between(E, -pdos_dn[name], color="tab:blue", alpha=0.5)
+        ax.axvline(0, color="k", ls="--", lw=0.8)
         if centers is not None:
-            ax.axvline(centers[name]["C_up"], color="tab:blue", lw=1)
-            ax.axvline(centers[name]["C_dn"], color="tab:red", lw=1)
+            ax.axvline(centers[name]["C_up"], color="tab:red", lw=1)
+            ax.axvline(centers[name]["C_dn"], color="tab:blue", lw=1)
         ax.axhline(0, color="gray", lw=0.5)
-        ax.set_ylabel(f"PDoS {name}")
+        ax.set_ylabel(f"PDoS {name} (states/eV)")
     axes[-1].set_xlabel("E (eV)")
+    axes[-1].set_xlim(2 - E_F, 32 - E_F)
+    axes[2].set_ylim(-1.8, 1.8)
+    axes[3].set_ylim(-1.8, 1.8)
     fig.tight_layout()
     return fig
 
 
-# ======================================================================
-# 3) VELOCIDAD DE FERMI
-# ======================================================================
+# Functions to calcualte fermi velocity and conductivity tensor
 def fermi_velocity(H, K, spin, band, chunk=20000):
     d = H.H_R_up if spin == 0 else H.H_R_dn
     R = np.array(list(d.keys()))                                   # (M, 3) en Å
@@ -115,13 +113,13 @@ def fermi_velocities(H, surfaces):
 def _face_speed_and_area(v, f, vel):
     tri = v[f]
     area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
-    speed = np.linalg.norm(vel, axis=1)[f].mean(axis=1)            # |ħv| promedio por cara
+    speed = np.linalg.norm(vel, axis=1)[f].mean(axis=1)            # |hv| average per face
     return speed, area
 
 
 def velocity_summary(surfaces, vel):
     # Just to print
-    print(f"{'spin':>4} {'banda':>5} {'área':>8} {'<ħ|v|>':>8} {'mín':>7} {'máx':>7} {'<|v|> 1e5 m/s':>14}")
+    print(f"{'spin':>4} {'banda':>5} {'área':>8} {'<h|v|>':>8} {'mín':>7} {'máx':>7} {'<|v|> 1e5 m/s':>14}")
     rows = {}
     for key in vel:
         v, f = surfaces[key]
@@ -133,31 +131,48 @@ def velocity_summary(surfaces, vel):
     return rows
 
 
-def plot_fermi_velocity(surfaces, vel, crystal, spin="up", bands=None, cmap="viridis", ncols=3):
+def subdivide(A):
+    m = (A + A[:, [1, 2, 0]]) / 2
+    return np.concatenate([np.stack([A[:, 0], m[:, 0], m[:, 2]], 1),
+                           np.stack([m[:, 0], A[:, 1], m[:, 1]], 1),
+                           np.stack([m[:, 2], m[:, 1], A[:, 2]], 1), m])
 
+
+def plot_fermi_velocity(surfaces, vel, crystal, spin="up", bands=None, cmap="viridis", n_sub=1):
     keys = [k for k in vel if k[0] == spin and (bands is None or k[1] in bands)]
     speeds = {k: np.linalg.norm(vel[k], axis=1) for k in keys}
-    norm = Normalize(min(s.min() for s in speeds.values()), max(s.max() for s in speeds.values()))
+
+    norm = Normalize(0, 6)
     cm = plt.get_cmap(cmap)
-    ncols = min(ncols, len(keys)); nrows = int(np.ceil(len(keys) / ncols))
-    fig = plt.figure(figsize=(4.5 * ncols, 4.5 * nrows))
     lim = np.abs(crystal.bz_vertices).max() * 1.05
-    for i, key in enumerate(keys):
-        ax = fig.add_subplot(nrows, ncols, i + 1, projection="3d")
+
+    figs = {}
+    for key in keys:
+        fig = plt.figure(figsize=(7, 6), facecolor="white")
+        ax = fig.add_subplot(111, projection="3d")
+
         v, f = surfaces[key]
+        P, s = v[f], speeds[key][f]
+        for _ in range(n_sub):
+            P, s = subdivide(P), subdivide(s)
+        c = cm(norm(s.mean(axis=1)))
+
         ax.add_collection3d(Poly3DCollection(crystal.bz_faces, facecolors=(0, 0, 0, 0),
                                              edgecolors="gray", linewidths=0.5))
-        c = speeds[key][f].mean(axis=1)
-        ax.add_collection3d(Poly3DCollection(v[f], facecolors=cm(norm(c)), edgecolors="none"))
-        ax.set(xlim=(-lim, lim), ylim=(-lim, lim), zlim=(-lim, lim),
-               xlabel="kx", ylabel="ky", zlabel="kz", title=f"Banda {key[1] + 1}, spin {spin}")
-        ax.set_box_aspect([1, 1, 1])
-    fig.colorbar(ScalarMappable(norm=norm, cmap=cm), ax=fig.axes, shrink=0.6, label="ħ|v$_F$| (eV·Å)")
-    return fig
+        ax.add_collection3d(Poly3DCollection(P, facecolors=c, edgecolors=c, linewidths=0.2))
 
+        ax.set(xlim=(-lim, lim), ylim=(-lim, lim), zlim=(-lim, lim))
+        ax.set_box_aspect([1, 1, 1], zoom=1.3)
+        ax.set_axis_off()
+        ax.set_title(f"Band {key[1] + 1}, spin {spin}")
+
+        fig.colorbar(ScalarMappable(norm=norm, cmap=cm), ax=ax, shrink=0.6, pad=0.02, label="fermi velocity")
+        figs[key] = fig
+
+    return figs
 
 def plot_velocity_hist(surfaces, vel, spin="up", bands=None, nbins=40):
-    
+    # function only to check the data for the manuscript
     fig, ax = plt.subplots(figsize=(7, 4.5))
     for key in vel:
         if key[0] != spin or (bands is not None and key[1] not in bands):
@@ -166,6 +181,32 @@ def plot_velocity_hist(surfaces, vel, spin="up", bands=None, nbins=40):
         speed, area = _face_speed_and_area(v, f, vel[key])
         ax.hist(speed, bins=nbins, weights=area / area.sum(), histtype="step", lw=1.5,
                 label=f"Banda {key[1] + 1}")
-    ax.set_xlabel("ħ|v$_F$| (eV·Å)")
+    ax.set_xlabel("fermi velocity")
     ax.legend(); fig.tight_layout()
     return fig
+
+global E, HBAR_EVS, HBAR_JS, ANG_TO_M
+E = 1.602176634e-19
+HBAR_JS = 1.054571817e-34
+HBAR_EVS = 6.582119569e-16
+ANG_TO_M = 1e-10
+
+# I used Aschofrt and Mermin chapter 13 formulation. Fermi distribution at 0°K
+def conductivity_tensor(surfaces, vel, bands=None):
+    #sigma / tau
+    keys = [k for k in vel if (bands is None or k[1] in bands)]
+    conductivity_tensor = {}
+    C = ((E**2 / (HBAR_JS * (2 * np.pi) ** 3)) # e**2/hbar·A**3: factor of Aschcroft equation
+      * (ANG_TO_M / HBAR_EVS) #convert velocity
+      * (ANG_TO_M**-2)) #convert area
+    for key in keys:
+        v, f = surfaces[key]
+        speed, area = _face_speed_and_area(v, f, vel[key])
+        vel_face = vel[key][f].mean(axis=1)
+        sigma = np.zeros((3, 3))
+        for i in range(f.shape[0]): # for each fermi velocity in each face
+            if speed[i] < 1e-10: #skip if speed is too small
+                continue
+            sigma += np.outer(vel_face[i], vel_face[i]) * area[i] / speed[i]
+        conductivity_tensor[key] = C * sigma
+    return conductivity_tensor

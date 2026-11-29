@@ -1,5 +1,3 @@
-from ast import get_docstring
-from turtle import pd
 import numpy as np 
 from crystal import *
 from hamiltonian import *
@@ -9,9 +7,11 @@ from scipy.optimize import brentq
 from analysis import *
 import matplotlib.pyplot as plt
 
-def band_structure(H, a):
+plt.rcParams["savefig.dpi"] = 300
 
-    # Debug with high symmetry points
+
+def band_structure(H, a, g_up=None, g_dn=None, Egrid=None, E_F=0.0, save=None):
+
     factor = 2 * np.pi / a
     Gamma = np.array([0.0, 0.0, 0.0]) * factor
     H_pt  = np.array([0.0, 1.0, 0.0]) * factor
@@ -33,8 +33,46 @@ def band_structure(H, a):
     energies_up = ry_to_eV(energies_up)
     energies_dn = ry_to_eV(energies_dn)
 
-    fast_band_plot(energies_up, energies_dn, k_path, k_points)
-    print(f"Forma de las bandas up: {energies_up.shape}")
+    if g_up is None:
+        fast_band_plot(energies_up, energies_dn, k_path, k_points)
+        print(f"Forma de las bandas up: {energies_up.shape}")
+        return
+
+    x = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(k_path, axis=0), axis=1))])
+    ticks = x[[0, k_points - 1, 2 * k_points - 1, 3 * k_points - 1, -1]]
+    ticks = x[np.r_[0, np.cumsum([k_points] * 3) - 1, len(x) - 1]]
+    red, blue = "red", "blue"
+    E = Egrid - E_F
+    gmax = 1.05 * max(g_up.max(), g_dn.max())
+
+    fig, (axL, axC, axR) = plt.subplots(1, 3, sharey=True, figsize=(7, 6), facecolor="white",
+                                        gridspec_kw={"width_ratios": [1, 3, 1], "wspace": 0})
+
+    axC.plot(x, energies_up - E_F, color=red, lw=1.4)
+    axC.plot(x, energies_dn - E_F, color=blue, lw=1.4, ls="--")
+    axC.set_xticks(ticks, ["Γ", "H", "N", "Γ", "P"])
+    axC.set_xlim(x[0], x[-1])
+    for t in ticks:
+        axC.axvline(t, color="gray", lw=0.6)
+
+    for ax, g, c in ((axL, g_up, red), (axR, g_dn, blue)):
+        ax.plot(g, E, color=c, lw=1.4)
+        ax.fill_betweenx(E, 0, g, where=E <= 0, color=c, alpha=0.25)
+    axL.set_xlim(gmax, 0)
+    axR.set_xlim(0, gmax)
+
+    for ax in (axL, axC, axR):
+        ax.axhline(0, color="black", lw=0.9, ls=":")
+
+    axL.set_ylim(-9, 5)
+    axL.set_ylabel(r"$E - E_F$ (eV)")
+    axL.set_xlabel("DOS up (states/eV)")
+    axR.set_xlabel("DOS down (states/eV)")
+    for ax in (axL, axR): ax.set_xticks([t for t in ax.get_xticks() if 0 < t <= gmax])
+
+    fig.tight_layout()
+
+    plt.show()
 
 
 def plot_dos(energies, g_up, g_dn, e_fermi=0.0):
@@ -121,7 +159,7 @@ H.second_NN()
 H.third_NN()
 
 # ---- Calculate band structures 
-# band_structure(H, a)
+#band_structure(H, a)
 
 
 # --- Calculate DoS
@@ -153,7 +191,8 @@ print("E_F", E_F)
 # Plot DoS only
 #plot_dos(Egrid, g_up, g_dn, E_F)
 
-# Plot DoS with band structure
+# ----- Calculate band structures & Plot DoS with band structure
+band_structure(H, a, g_up, g_dn, Egrid, E_F)
 
 # --- Calculate pDoS
 GROUPS = {"s": [0], "p": [1, 2, 3], "t2g": [4, 5, 6], "eg": [7, 8]}
@@ -180,10 +219,6 @@ print(sorted(surf))                      # qué bandas cruzan E_F, por espín
 plot_fermi_surface(surf, crystal, spin="dn")
 plt.show()'''
 
-#write_bxsf("fe_bcc", H, crystal, E_F, N=40)
-
-
-
 # ---- Some analysis of the data we already have
 # 1) momento y ocupación por grupo
 occ = group_occupations(dos_up, dos_dn, Wg_up, Wg_dn, E_F)
@@ -193,12 +228,43 @@ print_occupations(occ)
 cen = exchange_splitting_centers(dos_up, dos_dn, Wg_up, Wg_dn, H)
 print_centers(cen)
 plot_pdos2(Egrid, pdos_up, pdos_dn, E_F, cen)
-
+plt.show()
 # 3) velocidad de Fermi
 vel = fermi_velocities(H, surf)
 velocity_summary(surf, vel)
 plot_fermi_velocity(surf, vel, crystal, spin="up")
 plot_fermi_velocity(surf, vel, crystal, spin="dn")
-plot_velocity_hist(surf, vel, spin="up")
-plot_velocity_hist(surf, vel, spin="dn")
+#plot_velocity_hist(surf, vel, spin="up")
+#plot_velocity_hist(surf, vel, spin="dn")
 plt.show()
+
+# Obtain conductivity
+sigma = conductivity_tensor(surf, vel)
+for i in sigma:
+    print(f"Spin {i[0]}, Band {i[1]+1}: Conductivity tensor (sigma/tau) =\n{sigma[i]}\n")
+sigma_total_over_tau = sum(sigma.values())
+
+sigma_xx_tot = np.trace(sigma_total_over_tau) / 3.0
+
+sigma_spin = {}
+for key, mat in sorted(sigma.items()):
+    spin, banda = key
+    s_xx = np.trace(mat) / 3.0
+    aporte = (s_xx / sigma_xx_tot) * 100
+    if spin not in sigma_spin: sigma_spin[spin] = 0.0
+    sigma_spin[spin] += s_xx
+    print(f"{spin:>6} {banda + 1:6d} {s_xx:20.3e} {aporte:11.2f}%")
+
+print('-' * 48)
+for spin, s_xx in sigma_spin.items():
+  print(
+      f"Subtotal {spin:>4}: {s_xx:16.3e} ({(s_xx / sigma_xx_tot) * 100:5.2f}%)"
+  )
+
+print(f"TOTAL sigma : {sigma_xx_tot:16.3e} (sigma·m·s)**-1")
+
+# Polarización de espín de la conductividad (asumiendo llaves 'up'/'down' o similares)
+espines = list(sigma_spin.keys())
+s_up, s_dn = sigma_spin[espines[0]], sigma_spin[espines[1]]
+P_sigma = (s_up - s_dn) / (s_up + s_dn)
+print(f"Spin polarization = {P_sigma:+.4f} ({P_sigma * 100:+.2f}%)")

@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 import itertools
 import sympy as sp
 from scipy.spatial import Voronoi, ConvexHull
+plt.rcParams["savefig.dpi"] = 300
 
 def au_to_angstrom(x):
     return x * 0.5291772109
@@ -71,42 +72,53 @@ class Crystal():
 
     # --- Plotting functions ---
 
-    def plot_3d(self):
+    def plot_3d(self, save=None):
+        from itertools import combinations
         if not hasattr(self, "pos"):
             raise Exception("cannot plot not created structure")
 
-        fig = plt.figure(figsize=(8, 7))
-        ax = fig.add_subplot(111, projection='3d')
-
-        styles = {
-            "self": ("black", "o"),
-            "first_NN": ("red", "o"),
-            "second_NN": ("blue", "s"),
-            "third_NN": ("green", "^")
+        shells = {k: np.asarray(v, dtype=float).reshape(-1, 3) for k, v in self.pos.items()}
+        style = {
+            "self":      ("#222222", "Central", 450),
+            "first_NN":  ("#D55E00", "1NN", 300),
+            "second_NN": ("#0072B2", "2NN", 300),
+            "third_NN":  ("#009E73", "3NN", 300),
         }
 
-        for shell, coordinates in self.pos.items():
-            coordinates = np.array(coordinates).reshape(-1, 3)
-            color, marker = styles[shell]
+        fig = plt.figure(figsize=(9, 9), facecolor="white")
+        ax = fig.add_subplot(111, projection="3d")
 
-            ax.scatter(*coordinates.T, color=color, marker=marker,
-                    s=80, label=shell)
+        nn1 = shells["first_NN"]
+        for i, j in combinations(range(len(nn1)), 2):
+            if np.isclose(np.linalg.norm(nn1[i] - nn1[j]), self.a, rtol=1e-3):
+                ax.plot(*nn1[[i, j]].T, color="gray", lw=1.5)
 
-            if shell != "self":
-                for point in coordinates:
-                    ax.plot(*np.array([[0, 0, 0], point]).T,
-                            color=color, alpha=0.25)
+        for p in shells["second_NN"]:
+            ax.plot(*np.array([[0, 0, 0], p]).T, color=style["second_NN"][0], lw=2.5, alpha=0.8)
+        for p in shells["third_NN"]:
+            ax.plot(*np.array([[0, 0, 0], p]).T, color=style["third_NN"][0], lw=1.5, ls=":")
 
-        r = self.NN * self.a
+        for shell, coords in shells.items():
+            color, label, size = style[shell]
+            ax.scatter(*coords.T, color=color, s=size, marker="o", label=label,
+                    edgecolors="black", linewidths=0.8, depthshade=False)
+
+        r = 1.1 * max(np.linalg.norm(c, axis=1).max() for c in shells.values())
         ax.set(xlim=(-r, r), ylim=(-r, r), zlim=(-r, r),
-            xlabel="X (Å)", ylabel="Y (Å)", zlabel="Z (Å)",
-            title=f"{self.structure.upper()} | a={self.a} Å | NN={self.NN}")
+            xlabel="x (Å)", ylabel="y (Å)", zlabel="z (Å)")
+        ax.set_box_aspect((1, 1, 1))
+        ax.view_init(elev=22, azim=-55)
 
-        ax.set_box_aspect([1, 1, 1])
-        ax.legend()
-        plt.tight_layout()
+        ax.grid(False)
+        for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+            axis.set_pane_color((1, 1, 1, 1))
+
+        ax.legend(loc="upper left", frameon=False, fontsize=13, markerscale=0.6)
+        fig.tight_layout()
+
+        if save:
+            fig.savefig(save, dpi=300, bbox_inches="tight", facecolor="white")
         plt.show()
-
 
     def build_BZ(self, nshell=2):
         # Just to create the brillouin zone shape for plotting
@@ -146,8 +158,8 @@ class Crystal():
         f = 2 * np.pi / self.a
         if self.structure == "bcc":
             return {"Gamma": f * np.array([0.0, 0.0, 0.0]),
-                    "H":     f * np.array([0.0, 1.0, 0.0]),
-                    "N":     f * np.array([0.5, 0.5, 0.0]),
+                    "H":     f * np.array([0.0, 0.0, 1.0]), # "H":     f * np.array([0.0, 1.0, 0.0]) #changed to equivalent k-point for plotting
+                    "N":     f * np.array([0.0, 0.5, 0.5]), # "N":     f * np.array([0.5, 0.5, 0.0]) #changed to equivalent k-point for plotting
                     "P":     f * np.array([0.5, 0.5, 0.5])}
         raise NotImplementedError
 
@@ -158,28 +170,66 @@ class Crystal():
                 for i in range(len(nodes) - 1)]
         return np.vstack(path)
     
-    def plot_BZ(self, kpoints = False, kmesh=False):
+    def plot_BZ(self, kpoints = False, kpath=None, kmesh=False):
         from mpl_toolkits.mplot3d.art3d import Poly3DCollection
-        fig = plt.figure(figsize=(7, 7))
+        fig = plt.figure(figsize=(7, 7), facecolor="white")
         ax = fig.add_subplot(111, projection="3d")
-        ax.add_collection3d(Poly3DCollection(self.bz_faces, facecolors="cyan", edgecolors="k", alpha=0.2))
-        # Plot high symmetry points
-        for name, k in self.high_symmetry_points().items():
-            ax.scatter(*k, color="red")
-            ax.text(*k, f" {name}")
-        # Plot irreducible k-points of spts.txt -> Given kpoints
+        ax.add_collection3d(Poly3DCollection(self.bz_faces, facecolors="cyan", edgecolors="k", alpha=0.15))
+        
+        # Plot irreducible k-points (mesh) of spts.txt -> Given kpoints
         if kpoints == True:
             print("self.b_vec", self.b_vec)
             for i,k in enumerate(self.k_irr_cart):
                 print(i,": ", k)
                 ax.scatter(*k, color="blue")
-                ax.text(*k, f" {i}")
-        # Plot irreducible k-points of spts.txt -> Given kpoints
+                #ax.text(*k, f" {i}")
+        # Plot created k-mesh -> Given kpoints
         if kmesh == True:
             for i,k in enumerate(self.k_cart):
                 ax.scatter(*k, color="yellow", marker='*')
+
+        # Plot high symmetry points
+        '''for name, k in self.high_symmetry_points().items():
+            ax.scatter(*k, color="red", s = 30)
+            ax.scatter(*-k, color="red", s = 30)
+            #ax.text(*k, f" {name}")
+            if kpath is not None:
+                ax.plot(*kpath.T, color="red", lw=2, ls="--")'''
+
+        pts = self.high_symmetry_points()
+
+        def get_star(vec):
+            perms = set(itertools.permutations(vec))
+            signs = list(itertools.product([-1, 1], repeat=3))
+            star = {tuple(np.round(np.array(p) * s, 8)) for p in perms for s in signs}
+            return np.array(list(star))
+
+        Gamma_pts = get_star(pts["Gamma"])
+        ax.scatter(*Gamma_pts.T, color="red", s=75, zorder=5)
+
+        H_pts = get_star(pts["H"])
+        #print("H_pts", H_pts)
+        ax.scatter(*H_pts.T, color="red", s=50, zorder=5)
+
+        P_pts = get_star(pts["P"])
+        ax.scatter(*P_pts.T, color="red", s=50, zorder=5)
+
+        N_pts = get_star(pts["N"])[1]
+        #print("N_pts", N_pts)
+        ax.scatter(*N_pts.T, color="red", s=50, zorder=5)
+
+        if kpath is not None:
+                ax.plot(*kpath.T, color="red", lw=2, ls="--")
+
+        # orientation
+        #ax.view_init(elev=15, azim=-45, roll=-90)
+
         
         lim = np.abs(self.bz_vertices).max() * 1.1
+        ax.set_box_aspect((1, 1, 1))
+        ax.grid(False)
+        for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+            axis.set_pane_color((1, 1, 1, 1))
         ax.set(xlim=(-lim, lim), ylim=(-lim, lim), zlim=(-lim, lim),
                xlabel="kx (1/Å)", ylabel="ky (1/Å)", zlabel="kz (1/Å)")
         ax.set_box_aspect([1, 1, 1])
@@ -241,7 +291,9 @@ if __name__ == "__main__":
     crystal.build_BZ()
     crystal.build_kmesh(6) #24
     crystal.build_tetrahedra()
-    crystal.load_irreducible_mesh("data/spts_bcc_v2.txt", "data/tetra_bcc.txt")
+    crystal.load_irreducible_mesh("data/spts_bcc_v2.txt", "data/tetra_bcc.txt") # spts_bcc_v2.txt is the irreducible points corrected for plotting
+
+    kpath = crystal.build_kpath(labels=("Gamma", "H", "N", "Gamma", "P"), npts=40)
 
     
-    crystal.plot_BZ(kpoints = True, kmesh = False)
+    crystal.plot_BZ(kpoints = True, kpath = kpath, kmesh = False)

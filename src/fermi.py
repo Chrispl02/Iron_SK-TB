@@ -49,37 +49,8 @@ def plot_fermi_surface(surfaces, crystal, spin="up", bands=None, ax=None):
         handles.append(Patch(facecolor=color, alpha=0.6, label=f"Banda {n + 1}"))
     lim = np.abs(crystal.bz_vertices).max() * 1.05
     ax.set(xlim=(-lim, lim), ylim=(-lim, lim), zlim=(-lim, lim),
-           xlabel="kx (1/Å)", ylabel="ky (1/Å)", zlabel="kz (1/Å)",
+           xlabel="kx (1/A)", ylabel="ky (1/A)", zlabel="kz (1/A)",
            title=f"Superficie de Fermi, spin {spin}")
     ax.set_box_aspect([1, 1, 1])
     ax.legend(handles=handles, loc="upper left")
     return ax
-
-def write_bxsf(basename, H, crystal, E_F, N=40):
-    # Xcrysden has .bxsf example files, this function writes a similar file for the Fermi surface
-    frac = np.stack(np.meshgrid(*[np.arange(N) / N] * 3, indexing="ij"), -1).reshape(-1, 3)
-    k = frac @ crystal.b_vec                          # 1/A
-    E_up, E_dn = (ry_to_eV(e) for e in H.eigvals_batch(k))
-
-    files = []
-    for spin, E in (("up", E_up), ("dn", E_dn)):
-        crossing = [n + 1 for n in range(E.shape[1]) if E[:, n].min() < E_F < E[:, n].max()]
-        fname = f"{basename}_{spin}.bxsf"
-        with open(fname, "w") as f:
-            f.write("BEGIN_INFO\n")
-            f.write(f"  # Band-XCRYSDEN-Structure-File, spin {spin}\n")
-            f.write(f"  # Bandas que cruzan E_F: {' '.join(map(str, crossing))}\n")
-            f.write(f"  Fermi Energy: {E_F:.8f}\n")
-            f.write("END_INFO\n\n")
-            f.write("BEGIN_BLOCK_BANDGRID_3D\n band_energies\n BEGIN_BANDGRID_3D\n")
-            f.write(f" {E.shape[1]}\n {N} {N} {N}\n 0.0 0.0 0.0\n")
-            for v in crystal.b_vec:                   # vectors in mesh: rows b_i
-                f.write(" %.10f %.10f %.10f\n" % tuple(v))
-            for n in range(E.shape[1]):
-                f.write(f" BAND: {n + 1}\n")
-                for s in range(0, len(E), 6):
-                    f.write(" " + " ".join("%.8f" % x for x in E[s:s + 6, n]) + "\n")
-            f.write(" END_BANDGRID_3D\nEND_BLOCK_BANDGRID_3D\n")
-        files.append(fname)
-        print(f"{fname}: spin {spin}, bandas que cruzan E_F = {crossing}")
-    return files
