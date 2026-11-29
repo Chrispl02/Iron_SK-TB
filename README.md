@@ -4,6 +4,10 @@
 
 This project implements a Slater-Koster tight-binding (TB) model to calculate the electronic properties of ferromagnetic body-centered cubic (bcc) iron (Fe). It computes the electronic band structure, total and projected density of states (DOS/pDOS) via the tetrahedron method, the Fermi surface along with Fermi velocities, and the magnetic moment of the material.
 
+![Atomic distribution, Brillouin zone, and DoS/band structure of Fe bcc](output/structure_and_DoS.png)
+
+*Atomic distribution (a) of first, second and third neighbors in Fe bcc. Brillouin zone of Fe bcc (b) with a k-path $\Gamma - H - N - \Gamma - P$ between high symmetry points (red dotted line), and irreducible k-mesh (blue points). DoS and band structure (c) of majority (red) and minority (blue) electrons in Fe bcc.*
+
 ## Project Structure & Modules
 
 - `/data/`: Stores Slater-Koster integral tables from Papaconstantopoulos and irreducible k-points for DOS calculations.
