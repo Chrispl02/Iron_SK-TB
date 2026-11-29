@@ -6,7 +6,7 @@ This project implements a Slater-Koster tight-binding (TB) model to calculate th
 
 ![Atomic distribution, Brillouin zone, and DoS/band structure of Fe bcc](output/structure_and_DoS.png)
 
-*Atomic distribution (a) of first, second and third neighbors in Fe bcc. Brillouin zone of Fe bcc (b) with a k-path $\Gamma - H - N - \Gamma - P$ between high symmetry points (red dotted line), and irreducible k-mesh (blue points). DoS and band structure (c) of majority (red) and minority (blue) electrons in Fe bcc.*
+*Atomic distribution (a) of first, second and third neighbors in Fe bcc. Brillouin zone of Fe bcc (b) with a k-path between high symmetry points (red dotted line), and irreducible k-mesh (blue points). DoS and band structure (c) of majority (red) and minority (blue) electrons in Fe bcc.*
 
 ## Project Structure & Modules
 
