@@ -220,16 +220,16 @@ plot_fermi_surface(surf, crystal, spin="dn")
 plt.show()'''
 
 # ---- Some analysis of the data we already have
-# 1) momento y ocupación por grupo
+# 1) group occupacion
 occ = group_occupations(dos_up, dos_dn, Wg_up, Wg_dn, E_F)
 print_occupations(occ)
 
-# 2a) splitting por centros de gravedad
+# 2a) center of bands
 cen = exchange_splitting_centers(dos_up, dos_dn, Wg_up, Wg_dn, H)
 print_centers(cen)
 plot_pdos2(Egrid, pdos_up, pdos_dn, E_F, cen)
 plt.show()
-# 3) velocidad de Fermi
+# 3) Fermi velocity
 vel = fermi_velocities(H, surf)
 velocity_summary(surf, vel)
 plot_fermi_velocity(surf, vel, crystal, spin="up")
@@ -263,7 +263,7 @@ for spin, s_xx in sigma_spin.items():
 
 print(f"TOTAL sigma : {sigma_xx_tot:16.3e} (sigma·m·s)**-1")
 
-# Polarización de espín de la conductividad (asumiendo llaves 'up'/'down' o similares)
+# Conductivity and spin polarization
 espines = list(sigma_spin.keys())
 s_up, s_dn = sigma_spin[espines[0]], sigma_spin[espines[1]]
 P_sigma = (s_up - s_dn) / (s_up + s_dn)
